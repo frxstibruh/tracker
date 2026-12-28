@@ -1,0 +1,47 @@
+name: Lyfta
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: lyfta
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get workouts and lock them
+        env:
+          LYFTA_KEY: ${{ secrets.LYFTA_KEY }}
+        run: |
+          cat > "$RUNNER_TEMP/get.mjs" <<'EOF'
+          import { webcrypto as c, createHash } from 'node:crypto';
+          import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+          const stop = m => { console.log('::error::' + m); process.exit(1); };
+          const key = (process.env.LYFTA_KEY || '').trim();
+          if (!key) stop('Add your Lyfta key first: Settings, Secrets and variables, Actions, New repository secret, named LYFTA_KEY');
+          const r = await fetch((process.env.LYFTA_URL || 'https://my.lyfta.app') + '/api/v1/workouts?limit=30', { headers: { Authorization: 'Bearer ' + key, Accept: 'application/json' } });
+          if (r.status === 401 || r.status === 403) stop('Lyfta did not accept the key (' + r.status + '). Make a new key and update LYFTA_KEY');
+          if (!r.ok) stop('Lyfta answered with ' + r.status + '. It will try again next hour');
+          const j = await r.json().catch(() => stop('Lyfta sent something unreadable'));
+          if (!Array.isArray(j.workouts)) stop('Lyfta sent no workout list');
+          const list = j.workouts.map(w => ({ i: w.id, t: w.title || 'Workout', d: w.workout_perform_date, e: (w.exercises || []).map(e => [e.excercise_name || e.exercise_name || '', (e.sets || []).filter(s => s.is_completed !== false && s.is_completed !== 0).length]) }));
+          const text = JSON.stringify(list), mark = createHash('sha256').update('t27m|' + key + '|' + text).digest('hex'), file = 'lyfta.json';
+          if (existsSync(file) && JSON.parse(readFileSync(file, 'utf8')).mark === mark) { console.log('Nothing new'); process.exit(0); }
+          const k = await c.subtle.importKey('raw', createHash('sha256').update('t27|' + key).digest(), 'AES-GCM', false, ['encrypt']), iv = c.getRandomValues(new Uint8Array(12));
+          const data = Buffer.from(await c.subtle.encrypt({ name: 'AES-GCM', iv }, k, new TextEncoder().encode(text))).toString('base64');
+          writeFileSync(file, JSON.stringify({ v: 1, at: Date.now(), mark, iv: Buffer.from(iv).toString('base64'), data }));
+          console.log(list.length + ' workouts locked and saved');
+          EOF
+          node "$RUNNER_TEMP/get.mjs"
+      - name: Save if something changed
+        run: |
+          git add lyfta.json
+          git diff --cached --quiet && exit 0
+          git config user.name "lyfta"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "New workouts"
+          git pull --rebase
+          git push
