@@ -27,7 +27,7 @@ jobs:
           if (!r.ok) stop('Lyfta answered with ' + r.status + '. It will try again next hour');
           const j = await r.json().catch(() => stop('Lyfta sent something unreadable'));
           if (!Array.isArray(j.workouts)) stop('Lyfta sent no workout list');
-          const list = j.workouts.map(w => ({ i: w.id, t: w.title || 'Workout', d: w.workout_perform_date, e: (w.exercises || []).map(e => [e.excercise_name || e.exercise_name || '', (e.sets || []).filter(s => s.is_completed !== false && s.is_completed !== 0).length]) }));
+          const list = j.workouts.map(w => ({ i: w.id, t: w.title || 'Workout', d: w.workout_perform_date, e: (w.exercises || []).map(e => [e.excercise_name || e.exercise_name || '', (e.sets || []).filter(s => s.is_completed === true || [s.reps, s.duration, s.distance].some(v => parseFloat(v) > 0 || /[1-9]/.test(String(v ?? '')))).length]) }));
           const text = JSON.stringify(list), mark = createHash('sha256').update('t27m|' + key + '|' + text).digest('hex'), file = 'lyfta.json';
           if (existsSync(file) && JSON.parse(readFileSync(file, 'utf8')).mark === mark) { console.log('Nothing new'); process.exit(0); }
           const k = await c.subtle.importKey('raw', createHash('sha256').update('t27|' + key).digest(), 'AES-GCM', false, ['encrypt']), iv = c.getRandomValues(new Uint8Array(12));
