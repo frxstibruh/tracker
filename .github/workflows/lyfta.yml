@@ -27,13 +27,10 @@ jobs:
           if (!r.ok) stop('Lyfta answered with ' + r.status + '. It will try again next hour');
           const j = await r.json().catch(() => stop('Lyfta sent something unreadable'));
           if (!Array.isArray(j.workouts)) stop('Lyfta sent no workout list');
-          const list = j.workouts.map(w => ({ i: w.id, t: w.title || 'Workout', d: w.workout_perform_date, e: (w.exercises || []).map(e => [e.excercise_name || e.exercise_name || '', (e.sets || []).filter(s => s.is_completed !== false && s.is_completed !== 0).length]) }));
-          const text = JSON.stringify(list), mark = createHash('sha256').update('t27m|' + key + '|' + text).digest('hex'), file = 'lyfta.json';
-          if (existsSync(file) && JSON.parse(readFileSync(file, 'utf8')).mark === mark) { console.log('Nothing new'); process.exit(0); }
-          const k = await c.subtle.importKey('raw', createHash('sha256').update('t27|' + key).digest(), 'AES-GCM', false, ['encrypt']), iv = c.getRandomValues(new Uint8Array(12));
-          const data = Buffer.from(await c.subtle.encrypt({ name: 'AES-GCM', iv }, k, new TextEncoder().encode(text))).toString('base64');
-          writeFileSync(file, JSON.stringify({ v: 1, at: Date.now(), mark, iv: Buffer.from(iv).toString('base64'), data }));
-          console.log(list.length + ' workouts locked and saved');
+          const c0 = {}, kx = new Set(), ks = new Set(); let n = 0;
+          for (const w of j.workouts.slice(0, 3)) { const x = w.exercises || []; console.log('DIAG workout', n++, 'exercises', x.length, 'setcounts', JSON.stringify(x.map(e => (e.sets || []).length)), 'named', x.filter(e => e.excercise_name).length, 'date shape', String(w.workout_perform_date).replace(/\d/g, '9')); }
+          for (const w of j.workouts) for (const e of w.exercises || []) { Object.keys(e).forEach(k => kx.add(k)); for (const q of e.sets || []) { Object.keys(q).forEach(k => ks.add(k)); const v = typeof q.is_completed + ':' + q.is_completed; c0[v] = (c0[v] || 0) + 1; } }
+          console.log('DIAG completed', JSON.stringify(c0)); console.log('DIAG keys', [...kx].join(), '|', [...ks].join());
           EOF
           node "$RUNNER_TEMP/get.mjs"
       - name: Save if something changed
